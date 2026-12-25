@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { getToken } from '../api';
 
-export default function TerminalView() {
+export default function TerminalView({ initialCwd, user }) {
   const terminalRef = useRef(null);
   const xtermInstance = useRef(null);
   const fitAddonInstance = useRef(null);
@@ -22,8 +22,9 @@ export default function TerminalView() {
   const [connected, setConnected] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [activeCwd, setActiveCwd] = useState(initialCwd || user?.workspacePath || '');
 
-  const connectTerminal = () => {
+  const connectTerminal = (targetCwd = activeCwd) => {
     if (wsInstance.current) {
       try {
         wsInstance.current.close();
@@ -36,7 +37,8 @@ export default function TerminalView() {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const host = window.location.host;
     const token = getToken();
-    const wsUrl = `${protocol}//${host}/ws/terminal?token=${encodeURIComponent(token || '')}`;
+    const cwdParam = targetCwd ? `&cwd=${encodeURIComponent(targetCwd)}` : '';
+    const wsUrl = `${protocol}//${host}/ws/terminal?token=${encodeURIComponent(token || '')}${cwdParam}`;
 
     const ws = new WebSocket(wsUrl);
     wsInstance.current = ws;
@@ -124,7 +126,7 @@ export default function TerminalView() {
       }
     });
 
-    connectTerminal();
+    connectTerminal(initialCwd || user?.workspacePath || '');
 
     const handleResize = () => {
       if (fitAddonInstance.current && xtermInstance.current) {
@@ -187,7 +189,12 @@ export default function TerminalView() {
           </div>
           <div className="flex items-center gap-2 text-slate-200 text-xs font-semibold pl-2">
             <TerminalIcon className="w-4 h-4 text-cyan-400" />
-            <span>VPS Interactive Terminal</span>
+            <span>PlonzHost CLI</span>
+            {activeCwd && (
+              <span className="hidden sm:inline font-mono text-[10px] text-slate-400 bg-slate-900/80 border border-slate-700 px-2 py-0.5 rounded max-w-[200px] truncate" title={activeCwd}>
+                {activeCwd}
+              </span>
+            )}
           </div>
           <div className="flex items-center gap-1.5 text-xs">
             {connected ? (
@@ -227,7 +234,7 @@ export default function TerminalView() {
           </div>
 
           <button
-            onClick={connectTerminal}
+            onClick={() => connectTerminal(activeCwd)}
             disabled={connecting}
             className="flex items-center gap-1 p-1.5 rounded hover:bg-slate-700 text-slate-300 hover:text-cyan-400 transition"
             title="Reconnect Terminal"

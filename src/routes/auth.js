@@ -42,7 +42,9 @@ router.post('/login', (req, res) => {
     user: {
       username: config.username,
       role: 'admin',
-      rootPath: config.rootPath
+      rootPath: config.rootPath,
+      domainsPath: config.domainsPath,
+      workspacePath: config.workspacePath
     }
   });
 });
@@ -53,7 +55,9 @@ router.get('/me', authMiddleware, (req, res) => {
     user: {
       username: config.username,
       role: 'admin',
-      rootPath: config.rootPath
+      rootPath: config.rootPath,
+      domainsPath: config.domainsPath,
+      workspacePath: config.workspacePath
     }
   });
 });

@@ -1,3 +1,4 @@
+const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { verifyWsToken } = require('../middleware/auth');
@@ -32,13 +33,18 @@ function setupTerminalWebSocket(wss) {
       return;
     }
 
-    let startCwd = process.cwd();
+    let startCwd = config.workspacePath || config.rootPath || process.cwd();
     if (userCwd) {
       try {
         startCwd = path.resolve(userCwd);
       } catch (e) {}
-    } else if (config.rootPath) {
-      startCwd = config.rootPath;
+    }
+    try {
+      if (!fs.existsSync(startCwd)) {
+        fs.mkdirSync(startCwd, { recursive: true });
+      }
+    } catch (e) {
+      startCwd = process.cwd();
     }
 
     const shell = getDefaultShell();

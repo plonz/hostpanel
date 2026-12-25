@@ -1,10 +1,23 @@
 const express = require('express');
 const router = express.Router();
+const os = require('os');
 const si = require('systeminformation');
 const { authMiddleware } = require('../middleware/auth');
 const { execSync } = require('child_process');
 
 let cachedStaticInfo = null;
+
+function getPrimaryIp() {
+  const interfaces = os.networkInterfaces();
+  for (const name of Object.keys(interfaces)) {
+    for (const iface of interfaces[name] || []) {
+      if (iface.family === 'IPv4' && !iface.internal) {
+        return iface.address;
+      }
+    }
+  }
+  return '127.0.0.1';
+}
 
 async function getStaticInfo() {
   if (cachedStaticInfo) return cachedStaticInfo;
@@ -31,7 +44,8 @@ async function getStaticInfo() {
         distro: osInfo.distro,
         release: osInfo.release,
         arch: osInfo.arch,
-        hostname: osInfo.hostname
+        hostname: osInfo.hostname,
+        ip: getPrimaryIp()
       },
       cpu: {
         manufacturer: cpuInfo.manufacturer,

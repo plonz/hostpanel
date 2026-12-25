@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const { exec } = require('child_process');
 const { promisify } = require('util');
-const { DATA_DIR } = require('../config');
+const { DATA_DIR, config } = require('../config');
 
 const execAsync = promisify(exec);
 const DOMAINS_FILE = path.join(DATA_DIR, 'domains.json');
@@ -142,9 +142,9 @@ class DomainService {
     <div class="card">
         <span class="badge">Situs Aktif</span>
         <h1>${domain}</h1>
-        <p>Website Anda telah berhasil dibuat dan terhubung ke VPS melalui <strong>HostPanel</strong>.</p>
+        <p>Website Anda telah berhasil dibuat dan terhubung ke VPS melalui <strong>PlonzHost</strong>.</p>
         <p>Silakan upload file HTML, PHP, atau build aplikasi Anda ke folder ini melalui menu <strong>File Manager</strong> di panel.</p>
-        <div class="footer">Ditenagai oleh HostPanel VPS Control Panel</div>
+        <div class="footer">Ditenagai oleh PlonzHost VPS Control Panel</div>
     </div>
 </body>
 </html>`;
@@ -180,9 +180,7 @@ class DomainService {
     let finalDocRoot = documentRoot;
     if (type !== 'proxy') {
       if (!finalDocRoot) {
-        finalDocRoot = IS_LINUX
-          ? `/var/www/${cleanDomain}`
-          : path.join(DATA_DIR, 'websites', cleanDomain);
+        finalDocRoot = path.join(config.domainsPath || (IS_LINUX ? '/var/www/domains' : path.join(DATA_DIR, 'domains')), cleanDomain);
       }
       this.createDefaultIndexHtml(finalDocRoot, cleanDomain);
     }

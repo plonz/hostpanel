@@ -488,7 +488,7 @@ class DatabaseService {
     }
 
     // Dev backup generator: writes standard MySQL dump header
-    const sampleSql = `-- HostPanel MySQL Dump
+    const sampleSql = `-- PlonzHost MySQL Dump
 -- Database: ${dbName}
 -- Generated: ${new Date().toISOString()}
 -- ------------------------------------------------------
@@ -518,7 +518,7 @@ CREATE TABLE \`example_table\` (
 --
 
 LOCK TABLES \`example_table\` WRITE;
-INSERT INTO \`example_table\` VALUES (1,'HostPanel Initial Data','2026-10-21 00:00:00');
+INSERT INTO \`example_table\` VALUES (1,'PlonzHost Initial Data','2026-10-21 00:00:00');
 UNLOCK TABLES;
 
 -- Dump completed on ${new Date().toISOString()}

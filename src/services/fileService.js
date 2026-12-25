@@ -32,7 +32,7 @@ const ARCHIVE_EXTENSIONS = new Set([
 
 function normalizePath(targetPath) {
   if (!targetPath) {
-    return config.rootPath || process.cwd();
+    return config.workspacePath || config.rootPath || process.cwd();
   }
   return path.resolve(targetPath);
 }
@@ -130,7 +130,12 @@ async function listDirectory(dirPath) {
     currentPath: resolved,
     parentPath: parentPath !== resolved ? parentPath : null,
     items,
-    drives: getAvailableDrives()
+    drives: getAvailableDrives(),
+    paths: {
+      domainsPath: config.domainsPath,
+      workspacePath: config.workspacePath,
+      rootPath: config.rootPath
+    }
   };
 }
 

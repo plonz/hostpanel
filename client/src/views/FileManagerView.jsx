@@ -20,15 +20,22 @@ import {
   X,
   Archive,
   Check,
-  AlertTriangle
+  AlertTriangle,
+  Terminal as TerminalIcon,
+  Globe
 } from 'lucide-react';
 import { api, formatBytes } from '../api';
 
-export default function FileManagerView({ initialPath }) {
+export default function FileManagerView({ initialPath, user, onOpenTerminal }) {
   const [currentPath, setCurrentPath] = useState(initialPath || '');
   const [parentPath, setParentPath] = useState(null);
   const [items, setItems] = useState([]);
   const [drives, setDrives] = useState([]);
+  const [quickPaths, setQuickPaths] = useState({
+    workspacePath: user?.workspacePath || '',
+    domainsPath: user?.domainsPath || '',
+    rootPath: user?.rootPath || ''
+  });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -63,6 +70,9 @@ export default function FileManagerView({ initialPath }) {
       setParentPath(data.parentPath);
       setItems(data.items || []);
       setDrives(data.drives || []);
+      if (data.paths) {
+        setQuickPaths(data.paths);
+      }
     } catch (err) {
       setError(err.message);
       showNotification(err.message, true);
@@ -237,6 +247,53 @@ export default function FileManagerView({ initialPath }) {
 
       {/* Top Bar: Path & Controls */}
       <div className="bg-slate-800/80 border border-slate-700/70 rounded-xl p-4 shadow-md space-y-3">
+        {/* Cloud9-style Folder Separation Shortcuts */}
+        {(quickPaths.workspacePath || quickPaths.domainsPath) && (
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs pb-2.5 border-b border-slate-700/50">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-slate-400 font-semibold">Spaces:</span>
+              {quickPaths.workspacePath && (
+                <button
+                  onClick={() => loadDirectory(quickPaths.workspacePath)}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-medium transition border ${
+                    currentPath && currentPath.startsWith(quickPaths.workspacePath)
+                      ? 'bg-cyan-600/20 border-cyan-500/50 text-cyan-300'
+                      : 'bg-slate-900/70 border-slate-700 hover:bg-slate-700 text-slate-300'
+                  }`}
+                  title={quickPaths.workspacePath}
+                >
+                  <TerminalIcon className="w-3.5 h-3.5" />
+                  <span>Workspace (CLI)</span>
+                </button>
+              )}
+              {quickPaths.domainsPath && (
+                <button
+                  onClick={() => loadDirectory(quickPaths.domainsPath)}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-medium transition border ${
+                    currentPath && currentPath.startsWith(quickPaths.domainsPath)
+                      ? 'bg-indigo-600/20 border-indigo-500/50 text-indigo-300'
+                      : 'bg-slate-900/70 border-slate-700 hover:bg-slate-700 text-slate-300'
+                  }`}
+                  title={quickPaths.domainsPath}
+                >
+                  <Globe className="w-3.5 h-3.5" />
+                  <span>Domains (Web)</span>
+                </button>
+              )}
+            </div>
+            {onOpenTerminal && currentPath && (
+              <button
+                onClick={() => onOpenTerminal(currentPath)}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-700 text-emerald-400 border border-emerald-500/30 text-xs font-medium transition"
+                title="Open Terminal in current directory"
+              >
+                <TerminalIcon className="w-3.5 h-3.5" />
+                <span>Open in Terminal</span>
+              </button>
+            )}
+          </div>
+        )}
+
         {/* Drives bar (if multiple) */}
         {drives.length > 1 && (
           <div className="flex items-center gap-2 text-xs text-slate-300 pb-2 border-b border-slate-700/50">

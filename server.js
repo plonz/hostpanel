@@ -107,7 +107,7 @@ app.use((req, res, next) => {
       <html lang="en">
       <head>
         <meta charset="UTF-8">
-        <title>VPS Hosting Panel</title>
+        <title>PlonzHost</title>
         <style>
           body { background: #0f172a; color: #f8fafc; font-family: sans-serif; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; }
           .card { background: #1e293b; padding: 2rem; border-radius: 8px; max-width: 500px; text-align: center; }
@@ -116,7 +116,7 @@ app.use((req, res, next) => {
       </head>
       <body>
         <div class="card">
-          <h2>🚀 VPS Hosting Panel Backend Running</h2>
+          <h2>🚀 PlonzHost Backend Running</h2>
           <p>Frontend is currently building or not yet compiled.</p>
           <p>Run <code>npm run build</code> to compile the frontend interface.</p>
           <p><a href="/api/health">Check API Health</a></p>
@@ -136,7 +136,7 @@ app.use((err, req, res, next) => {
 const PORT = config.port || 3000;
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`=======================================================`);
-  console.log(`  🚀 VPS Hosting Panel is running on port ${PORT}`);
+  console.log(`  🚀 PlonzHost is running on port ${PORT}`);
   console.log(`  📍 Local: http://localhost:${PORT}`);
   console.log(`  🔑 Default Username: ${config.username}`);
   console.log(`=======================================================`);

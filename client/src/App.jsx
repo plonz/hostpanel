@@ -31,6 +31,7 @@ export default function App() {
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [activeTab, setActiveTab] = useState('dashboard'); // dashboard | domains | files | terminal | apps | settings
   const [customFilePath, setCustomFilePath] = useState(null);
+  const [customTerminalCwd, setCustomTerminalCwd] = useState(null);
 
   // Login form state
   const [loginUsername, setLoginUsername] = useState('admin');
@@ -126,7 +127,7 @@ export default function App() {
       <div className="min-h-screen bg-slate-950 flex items-center justify-center text-slate-400">
         <div className="flex flex-col items-center gap-3">
           <Server className="w-10 h-10 text-cyan-400 animate-pulse" />
-          <p className="text-sm font-medium">Connecting to VPS Hosting Panel...</p>
+          <p className="text-sm font-medium">Connecting to PlonzHost...</p>
         </div>
       </div>
     );
@@ -141,7 +142,7 @@ export default function App() {
             <div className="inline-flex p-3 rounded-2xl bg-gradient-to-tr from-cyan-500/20 to-indigo-500/20 border border-cyan-500/30 text-cyan-400 mb-1">
               <Server className="w-8 h-8" />
             </div>
-            <h1 className="text-2xl font-bold text-white tracking-tight">VPS Hosting Panel</h1>
+            <h1 className="text-2xl font-bold text-white tracking-tight">PlonzHost</h1>
             <p className="text-xs text-slate-400">Sign in to manage files, terminal & background apps</p>
           </div>
 
@@ -215,14 +216,18 @@ export default function App() {
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <span className="font-bold text-white text-base tracking-tight">HostPanel</span>
+                <span className="font-bold text-white text-base tracking-tight">PlonzHost</span>
                 <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full bg-emerald-950/90 border border-emerald-500/40 text-emerald-400">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
                   VPS Live
                 </span>
               </div>
-              <div className="text-[11px] text-slate-400 font-mono truncate max-w-[150px] sm:max-w-none">
-                {stats?.static?.os?.hostname || 'Connected'}
+              <div className="text-[11px] text-slate-400 font-mono truncate max-w-[170px] sm:max-w-none">
+                {stats?.static?.os?.ip
+                  ? `root@${stats.static.os.ip}`
+                  : stats?.static?.os?.hostname
+                    ? `root@${stats.static.os.hostname}`
+                    : 'root@localhost'}
               </div>
             </div>
           </div>
@@ -391,9 +396,20 @@ export default function App() {
 
         {activeTab === 'databases' && <DatabasesView />}
 
-        {activeTab === 'files' && <FileManagerView initialPath={customFilePath} />}
+        {activeTab === 'files' && (
+          <FileManagerView
+            initialPath={customFilePath}
+            user={user}
+            onOpenTerminal={(dir) => {
+              setCustomTerminalCwd(dir);
+              setActiveTab('terminal');
+            }}
+          />
+        )}
 
-        {activeTab === 'terminal' && <TerminalView />}
+        {activeTab === 'terminal' && (
+          <TerminalView initialCwd={customTerminalCwd} user={user} />
+        )}
 
         {activeTab === 'apps' && <ProcessManagerView />}
 
@@ -402,7 +418,7 @@ export default function App() {
 
       {/* Footer */}
       <footer className="border-t border-slate-800/80 py-4 px-6 text-center text-xs text-slate-500">
-        VPS Hosting Panel • Light & Fast Web Panel for Node.js & Python
+        PlonzHost • Light & Fast Web Panel for Node.js & Python
       </footer>
     </div>
   );
