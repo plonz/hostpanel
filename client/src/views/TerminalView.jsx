@@ -14,6 +14,44 @@ import {
 } from 'lucide-react';
 import { getToken } from '../api';
 
+const STORAGE_KEY = 'plonzhost_terminal_tabs_v1';
+
+function generateSessionId() {
+  return `term_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function getTabLabel(cwd, index) {
+  if (!cwd) return `Terminal ${index + 1}`;
+  const cleaned = cwd.replace(/[\\/]+$/, '');
+  const parts = cleaned.split(/[\\/]/).filter(Boolean);
+  const last = parts[parts.length - 1];
+  return last || `Terminal ${index + 1}`;
+}
+
+function loadSavedTabs(fallbackCwd) {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed.tabs) && parsed.tabs.length > 0) {
+        const validTabs = parsed.tabs.filter((t) => t && t.id && t.sessionId);
+        if (validTabs.length > 0) {
+          const activeId = validTabs.some((t) => t.id === parsed.activeTabId)
+            ? parsed.activeTabId
+            : validTabs[0].id;
+          return { tabs: validTabs, activeTabId: activeId };
+        }
+      }
+    }
+  } catch (e) {}
+
+  const firstId = generateSessionId();
+  return {
+    tabs: [{ id: firstId, sessionId: firstId, cwd: fallbackCwd, label: getTabLabel(fallbackCwd, 0) }],
+    activeTabId: firstId
+  };
+}
+
 async function copyTextToClipboard(text) {
   try {
     if (navigator.clipboard && window.isSecureContext) {
@@ -38,7 +76,7 @@ async function copyTextToClipboard(text) {
 }
 
 const TerminalPane = forwardRef(function TerminalPane(
-  { cwd, isActive, onStatusChange, onToast },
+  { sessionId, cwd, isActive, onStatusChange, onToast },
   ref
 ) {
   const terminalRef = useRef(null);
@@ -65,11 +103,15 @@ const TerminalPane = forwardRef(function TerminalPane(
     }
   };
 
-  const connect = () => {
+  const connect = (resetTerminalView = false) => {
     if (wsInstance.current) {
       try {
         wsInstance.current.close();
       } catch (e) {}
+    }
+
+    if (resetTerminalView && xtermInstance.current) {
+      xtermInstance.current.reset();
     }
 
     onStatusChange?.({ connected: false, connecting: true });
@@ -78,7 +120,8 @@ const TerminalPane = forwardRef(function TerminalPane(
     const host = window.location.host;
     const token = getToken();
     const cwdParam = cwd ? `&cwd=${encodeURIComponent(cwd)}` : '';
-    const wsUrl = `${protocol}//${host}/ws/terminal?token=${encodeURIComponent(token || '')}${cwdParam}`;
+    const sessionParam = `&sessionId=${encodeURIComponent(sessionId)}`;
+    const wsUrl = `${protocol}//${host}/ws/terminal?token=${encodeURIComponent(token || '')}${cwdParam}${sessionParam}`;
 
     const ws = new WebSocket(wsUrl);
     wsInstance.current = ws;
@@ -96,9 +139,6 @@ const TerminalPane = forwardRef(function TerminalPane(
 
     ws.onclose = () => {
       onStatusChange?.({ connected: false, connecting: false });
-      if (xtermInstance.current) {
-        xtermInstance.current.write('\r\n\x1b[31m[Connection to terminal closed]\x1b[0m\r\n');
-      }
     };
 
     ws.onerror = () => {
@@ -107,7 +147,14 @@ const TerminalPane = forwardRef(function TerminalPane(
   };
 
   useImperativeHandle(ref, () => ({
-    reconnect: connect,
+    reconnect: () => connect(true),
+    kill: () => {
+      try {
+        if (wsInstance.current && wsInstance.current.readyState === WebSocket.OPEN) {
+          wsInstance.current.send(JSON.stringify({ type: 'kill' }));
+        }
+      } catch (e) {}
+    },
     clear: () => xtermInstance.current?.clear(),
     sendCommand: (cmd) => {
       if (wsInstance.current && wsInstance.current.readyState === WebSocket.OPEN) {
@@ -125,6 +172,7 @@ const TerminalPane = forwardRef(function TerminalPane(
       cursorBlink: true,
       cursorStyle: 'block',
       rightClickSelectsWord: false,
+      scrollback: 5000,
       fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
       fontSize: 13,
       lineHeight: 1.25,
@@ -197,7 +245,7 @@ const TerminalPane = forwardRef(function TerminalPane(
     });
 
     setTimeout(fitAndResize, 100);
-    connect();
+    connect(false);
 
     const handleResize = () => {
       fitAndResize();
@@ -206,6 +254,7 @@ const TerminalPane = forwardRef(function TerminalPane(
 
     return () => {
       window.removeEventListener('resize', handleResize);
+      // Only detach WebSocket; backend keeps PTY session alive across reloads
       if (wsInstance.current) {
         try {
           wsInstance.current.close();
@@ -265,27 +314,28 @@ const TerminalPane = forwardRef(function TerminalPane(
   );
 });
 
-function getTabLabel(cwd, index) {
-  if (!cwd) return `Terminal ${index + 1}`;
-  const cleaned = cwd.replace(/[\\/]+$/, '');
-  const parts = cleaned.split(/[\\/]/).filter(Boolean);
-  const last = parts[parts.length - 1];
-  return last || `Terminal ${index + 1}`;
-}
-
 export default function TerminalView({ initialCwd, openRequest, user, isVisible = true }) {
   const defaultCwd = openRequest?.path || initialCwd || user?.workspacePath || '';
-  const nextIdRef = useRef(2);
-  const paneRefs = useRef({});
-  const lastHandledRequestId = useRef(openRequest?.id || null);
+  const initialStateRef = useRef(null);
+  if (!initialStateRef.current) {
+    initialStateRef.current = loadSavedTabs(defaultCwd);
+  }
 
-  const [tabs, setTabs] = useState([
-    { id: 1, cwd: defaultCwd, label: getTabLabel(defaultCwd, 0) }
-  ]);
-  const [activeTabId, setActiveTabId] = useState(1);
+  const paneRefs = useRef({});
+  const lastHandledRequestId = useRef(null);
+
+  const [tabs, setTabs] = useState(initialStateRef.current.tabs);
+  const [activeTabId, setActiveTabId] = useState(initialStateRef.current.activeTabId);
   const [statuses, setStatuses] = useState({});
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [toast, setToast] = useState(null);
+
+  // Persist tab metadata so browser reload (F5) reattaches to the same live sessions
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ tabs, activeTabId }));
+    } catch (e) {}
+  }, [tabs, activeTabId]);
 
   const showToast = (msg, duration = 2000) => {
     setToast(msg);
@@ -293,18 +343,32 @@ export default function TerminalView({ initialCwd, openRequest, user, isVisible 
   };
 
   const addTab = (targetCwd = user?.workspacePath || '') => {
-    const id = nextIdRef.current++;
+    const id = generateSessionId();
     setTabs((prev) => [
       ...prev,
-      { id, cwd: targetCwd, label: getTabLabel(targetCwd, prev.length) }
+      { id, sessionId: id, cwd: targetCwd, label: getTabLabel(targetCwd, prev.length) }
     ]);
     setActiveTabId(id);
   };
 
   const closeTab = (id, e) => {
     if (e) e.stopPropagation();
+    // Explicitly terminate the backend PTY session when user clicks X
+    paneRefs.current[id]?.kill();
+
     setTabs((prev) => {
-      if (prev.length <= 1) return prev;
+      if (prev.length <= 1) {
+        const freshId = generateSessionId();
+        setActiveTabId(freshId);
+        return [
+          {
+            id: freshId,
+            sessionId: freshId,
+            cwd: user?.workspacePath || '',
+            label: getTabLabel(user?.workspacePath || '', 0)
+          }
+        ];
+      }
       const idx = prev.findIndex((t) => t.id === id);
       const next = prev.filter((t) => t.id !== id);
       if (activeTabId === id) {
@@ -363,7 +427,7 @@ export default function TerminalView({ initialCwd, openRequest, user, isVisible 
           <div className="flex items-center gap-1.5 text-xs shrink-0">
             {activeStatus.connected ? (
               <span className="flex items-center gap-1 text-emerald-400 bg-emerald-950/60 border border-emerald-500/30 px-2 py-0.5 rounded text-[11px]">
-                <Wifi className="w-3 h-3" /> Online
+                <Wifi className="w-3 h-3" /> Persistent
               </span>
             ) : (
               <span className="flex items-center gap-1 text-rose-400 bg-rose-950/60 border border-rose-500/30 px-2 py-0.5 rounded text-[11px]">
@@ -451,15 +515,13 @@ export default function TerminalView({ initialCwd, openRequest, user, isVisible 
                 }`}
               />
               <span className="max-w-[140px] truncate">{tab.label}</span>
-              {tabs.length > 1 && (
-                <span
-                  onClick={(e) => closeTab(tab.id, e)}
-                  className="ml-1 p-0.5 rounded hover:bg-rose-500/20 hover:text-rose-400 text-slate-500"
-                  title="Close tab"
-                >
-                  <X className="w-3 h-3" />
-                </span>
-              )}
+              <span
+                onClick={(e) => closeTab(tab.id, e)}
+                className="ml-1 p-0.5 rounded hover:bg-rose-500/20 hover:text-rose-400 text-slate-500"
+                title="Close & terminate session"
+              >
+                <X className="w-3 h-3" />
+              </span>
             </button>
           );
         })}
@@ -496,6 +558,7 @@ export default function TerminalView({ initialCwd, openRequest, user, isVisible 
             ref={(el) => {
               if (el) paneRefs.current[tab.id] = el;
             }}
+            sessionId={tab.sessionId}
             cwd={tab.cwd}
             isActive={isVisible && tab.id === activeTabId}
             onStatusChange={(st) =>
