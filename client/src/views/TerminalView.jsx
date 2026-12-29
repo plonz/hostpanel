@@ -23,6 +23,75 @@ export default function TerminalView({ initialCwd, user }) {
   const [connecting, setConnecting] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [activeCwd, setActiveCwd] = useState(initialCwd || user?.workspacePath || '');
+  const [toast, setToast] = useState(null);
+
+  const showToast = (msg, duration = 2000) => {
+    setToast(msg);
+    setTimeout(() => setToast(null), duration);
+  };
+
+  const copyText = async (text) => {
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch (e) {}
+    // Fallback for HTTP (non-HTTPS) origins
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return ok;
+    } catch (e) {
+      return false;
+    }
+  };
+
+  const sendPaste = (text) => {
+    if (text && wsInstance.current && wsInstance.current.readyState === WebSocket.OPEN) {
+      wsInstance.current.send(text);
+      showToast('Pasted');
+    }
+  };
+
+  const handleRightClick = async (e) => {
+    e.preventDefault();
+    const term = xtermInstance.current;
+    if (!term) return;
+
+    if (term.hasSelection()) {
+      const selected = term.getSelection();
+      const ok = await copyText(selected);
+      term.clearSelection();
+      showToast(ok ? 'Copied to clipboard' : 'Copy failed');
+      return;
+    }
+
+    try {
+      if (navigator.clipboard && navigator.clipboard.readText) {
+        const text = await navigator.clipboard.readText();
+        if (text) {
+          sendPaste(text);
+        }
+        return;
+      }
+    } catch (err) {
+      // Browser blocked clipboard read on HTTP origin
+    }
+
+    // Fallback: prompt box works on HTTP too
+    const manual = window.prompt('Browser memblokir akses clipboard otomatis di HTTP.\nTekan Ctrl+V di sini untuk paste ke terminal:');
+    if (manual !== null && manual.length > 0) {
+      sendPaste(manual);
+    }
+  };
 
   const connectTerminal = (targetCwd = activeCwd) => {
     if (wsInstance.current) {
@@ -81,6 +150,7 @@ export default function TerminalView({ initialCwd, user }) {
     const term = new Terminal({
       cursorBlink: true,
       cursorStyle: 'block',
+      rightClickSelectsWord: false,
       fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
       fontSize: 13,
       lineHeight: 1.25,
@@ -118,6 +188,37 @@ export default function TerminalView({ initialCwd, user }) {
     setTimeout(() => {
       fitAddon.fit();
     }, 100);
+
+    // Support Ctrl+C (copy if selection exists, else SIGINT) and Ctrl+Shift+C/V
+    term.attachCustomKeyEventHandler((ev) => {
+      if (ev.type !== 'keydown') return true;
+      const isCtrlOrCmd = ev.ctrlKey || ev.metaKey;
+      const key = ev.key.toLowerCase();
+
+      if (isCtrlOrCmd && key === 'c' && term.hasSelection()) {
+        copyText(term.getSelection()).then((ok) => {
+          showToast(ok ? 'Copied to clipboard' : 'Copy failed');
+        });
+        term.clearSelection();
+        return false;
+      }
+
+      if (isCtrlOrCmd && ev.shiftKey && key === 'c' && term.hasSelection()) {
+        copyText(term.getSelection()).then((ok) => {
+          showToast(ok ? 'Copied to clipboard' : 'Copy failed');
+        });
+        return false;
+      }
+
+      if (isCtrlOrCmd && ev.shiftKey && key === 'v') {
+        if (navigator.clipboard && navigator.clipboard.readText) {
+          navigator.clipboard.readText().then((text) => sendPaste(text)).catch(() => {});
+          return false;
+        }
+      }
+
+      return true;
+    });
 
     // On user keyboard input, send to WebSocket
     term.onData((data) => {
@@ -259,10 +360,19 @@ export default function TerminalView({ initialCwd, user }) {
       </div>
 
       {/* Terminal Screen */}
-      <div 
-        ref={terminalRef} 
-        className="flex-1 w-full h-full p-2 bg-[#090d16] overflow-hidden" 
-      />
+      <div className="relative flex-1 w-full h-full bg-[#090d16] overflow-hidden">
+        {toast && (
+          <div className="pointer-events-none absolute top-3 right-3 z-20 px-2.5 py-1 rounded-md bg-slate-800/95 border border-cyan-500/40 text-cyan-300 text-[11px] font-medium shadow-lg">
+            {toast}
+          </div>
+        )}
+        <div
+          ref={terminalRef}
+          onContextMenu={handleRightClick}
+          className="w-full h-full p-2"
+          title="Select text lalu klik kanan untuk Copy, klik kanan tanpa seleksi untuk Paste"
+        />
+      </div>
     </div>
   );
 }
