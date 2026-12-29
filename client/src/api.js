@@ -74,6 +74,10 @@ export const api = {
   // System
   getStats: () => request('/system/stats'),
 
+  // Terminal Sessions (cross-device sync)
+  getTerminalSessions: () => request('/terminal/sessions'),
+  deleteTerminalSession: (id) => request(`/terminal/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
   // Files
   listDrives: () => request('/files/drives'),
   listFiles: (path) => request(`/files/list${path ? `?path=${encodeURIComponent(path)}` : ''}`),

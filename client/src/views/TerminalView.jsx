@@ -10,11 +10,12 @@ import {
   Wifi,
   WifiOff,
   Plus,
-  X
+  X,
+  RefreshCw
 } from 'lucide-react';
-import { getToken } from '../api';
+import { api, getToken } from '../api';
 
-const STORAGE_KEY = 'plonzhost_terminal_tabs_v1';
+const ACTIVE_TAB_KEY = 'plonzhost_terminal_active_v1';
 
 function generateSessionId() {
   return `term_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
@@ -26,30 +27,6 @@ function getTabLabel(cwd, index) {
   const parts = cleaned.split(/[\\/]/).filter(Boolean);
   const last = parts[parts.length - 1];
   return last || `Terminal ${index + 1}`;
-}
-
-function loadSavedTabs(fallbackCwd) {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed.tabs) && parsed.tabs.length > 0) {
-        const validTabs = parsed.tabs.filter((t) => t && t.id && t.sessionId);
-        if (validTabs.length > 0) {
-          const activeId = validTabs.some((t) => t.id === parsed.activeTabId)
-            ? parsed.activeTabId
-            : validTabs[0].id;
-          return { tabs: validTabs, activeTabId: activeId };
-        }
-      }
-    }
-  } catch (e) {}
-
-  const firstId = generateSessionId();
-  return {
-    tabs: [{ id: firstId, sessionId: firstId, cwd: fallbackCwd, label: getTabLabel(fallbackCwd, 0) }],
-    activeTabId: firstId
-  };
 }
 
 async function copyTextToClipboard(text) {
@@ -254,7 +231,7 @@ const TerminalPane = forwardRef(function TerminalPane(
 
     return () => {
       window.removeEventListener('resize', handleResize);
-      // Only detach WebSocket; backend keeps PTY session alive across reloads
+      // Only detach WebSocket; backend keeps PTY session alive across reloads & devices
       if (wsInstance.current) {
         try {
           wsInstance.current.close();
@@ -316,26 +293,16 @@ const TerminalPane = forwardRef(function TerminalPane(
 
 export default function TerminalView({ initialCwd, openRequest, user, isVisible = true }) {
   const defaultCwd = openRequest?.path || initialCwd || user?.workspacePath || '';
-  const initialStateRef = useRef(null);
-  if (!initialStateRef.current) {
-    initialStateRef.current = loadSavedTabs(defaultCwd);
-  }
-
   const paneRefs = useRef({});
-  const lastHandledRequestId = useRef(null);
+  const lastHandledRequestId = useRef(openRequest?.id || null);
+  const initializedRef = useRef(false);
 
-  const [tabs, setTabs] = useState(initialStateRef.current.tabs);
-  const [activeTabId, setActiveTabId] = useState(initialStateRef.current.activeTabId);
+  const [tabs, setTabs] = useState([]);
+  const [activeTabId, setActiveTabId] = useState(null);
   const [statuses, setStatuses] = useState({});
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [toast, setToast] = useState(null);
-
-  // Persist tab metadata so browser reload (F5) reattaches to the same live sessions
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ tabs, activeTabId }));
-    } catch (e) {}
-  }, [tabs, activeTabId]);
+  const [syncing, setSyncing] = useState(false);
 
   const showToast = (msg, duration = 2000) => {
     setToast(msg);
@@ -349,12 +316,123 @@ export default function TerminalView({ initialCwd, openRequest, user, isVisible 
       { id, sessionId: id, cwd: targetCwd, label: getTabLabel(targetCwd, prev.length) }
     ]);
     setActiveTabId(id);
+    return id;
   };
 
-  const closeTab = (id, e) => {
+  // Sync terminal tabs from server so PC 1, PC 2, and HP share the exact same live sessions
+  const syncSessionsFromServer = async ({ initial = false, notify = false } = {}) => {
+    setSyncing(true);
+    try {
+      const data = await api.getTerminalSessions();
+      const serverSessions = Array.isArray(data?.sessions) ? data.sessions : [];
+
+      if (initial) {
+        if (serverSessions.length > 0) {
+          const syncedTabs = serverSessions.map((s, idx) => ({
+            id: s.sessionId,
+            sessionId: s.sessionId,
+            cwd: s.cwd || defaultCwd,
+            label: getTabLabel(s.cwd, idx)
+          }));
+
+          // If user clicked "Open in Terminal" from File Manager before initial sync finished, also open it
+          if (openRequest?.path) {
+            const existing = syncedTabs.find((t) => t.cwd === openRequest.path);
+            if (existing) {
+              setTabs(syncedTabs);
+              setActiveTabId(existing.id);
+              return;
+            }
+            const reqId = generateSessionId();
+            syncedTabs.push({
+              id: reqId,
+              sessionId: reqId,
+              cwd: openRequest.path,
+              label: getTabLabel(openRequest.path, syncedTabs.length)
+            });
+            setTabs(syncedTabs);
+            setActiveTabId(reqId);
+            return;
+          }
+
+          let preferred = null;
+          try {
+            preferred = localStorage.getItem(ACTIVE_TAB_KEY);
+          } catch (e) {}
+          const active = syncedTabs.some((t) => t.id === preferred) ? preferred : syncedTabs[0].id;
+          setTabs(syncedTabs);
+          setActiveTabId(active);
+        } else {
+          const firstId = generateSessionId();
+          setTabs([
+            {
+              id: firstId,
+              sessionId: firstId,
+              cwd: defaultCwd,
+              label: getTabLabel(defaultCwd, 0)
+            }
+          ]);
+          setActiveTabId(firstId);
+        }
+      } else if (serverSessions.length > 0) {
+        // Merge any sessions opened from another device without disturbing current tabs
+        setTabs((prev) => {
+          const existingIds = new Set(prev.map((t) => t.sessionId));
+          const additions = serverSessions
+            .filter((s) => !existingIds.has(s.sessionId))
+            .map((s, idx) => ({
+              id: s.sessionId,
+              sessionId: s.sessionId,
+              cwd: s.cwd || defaultCwd,
+              label: getTabLabel(s.cwd, prev.length + idx)
+            }));
+          if (additions.length === 0) return prev;
+          if (notify) {
+            showToast(`+${additions.length} sesi dari device lain`);
+          }
+          return [...prev, ...additions];
+        });
+      }
+      if (notify) {
+        showToast(`Synced (${serverSessions.length} aktif)`);
+      }
+    } catch (e) {
+      if (initial) {
+        const firstId = generateSessionId();
+        setTabs([
+          {
+            id: firstId,
+            sessionId: firstId,
+            cwd: defaultCwd,
+            label: getTabLabel(defaultCwd, 0)
+          }
+        ]);
+        setActiveTabId(firstId);
+      }
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  useEffect(() => {
+    if (initializedRef.current) return;
+    initializedRef.current = true;
+    syncSessionsFromServer({ initial: true });
+  }, []);
+
+  // Remember last selected tab on this device
+  useEffect(() => {
+    if (activeTabId) {
+      try {
+        localStorage.setItem(ACTIVE_TAB_KEY, activeTabId);
+      } catch (e) {}
+    }
+  }, [activeTabId]);
+
+  const closeTab = async (id, e) => {
     if (e) e.stopPropagation();
-    // Explicitly terminate the backend PTY session when user clicks X
     paneRefs.current[id]?.kill();
+    api.deleteTerminalSession(id).catch(() => {});
 
     setTabs((prev) => {
       if (prev.length <= 1) {
@@ -382,18 +460,22 @@ export default function TerminalView({ initialCwd, openRequest, user, isVisible 
 
   // Open new terminal tab when File Manager triggers "Open in Terminal"
   useEffect(() => {
+    if (!initializedRef.current) return;
     if (!openRequest || !openRequest.id) return;
     if (lastHandledRequestId.current === openRequest.id) return;
     lastHandledRequestId.current = openRequest.id;
     addTab(openRequest.path || user?.workspacePath || '');
   }, [openRequest]);
 
-  // Fit active pane when main Terminal tab becomes visible again
+  // Fit active pane & check for new sessions from other devices when tab becomes visible
   useEffect(() => {
-    if (isVisible) {
+    if (isVisible && initializedRef.current) {
+      syncSessionsFromServer({ initial: false });
       setTimeout(() => {
-        paneRefs.current[activeTabId]?.fit();
-        paneRefs.current[activeTabId]?.focus();
+        if (activeTabId) {
+          paneRefs.current[activeTabId]?.fit();
+          paneRefs.current[activeTabId]?.focus();
+        }
       }, 80);
     }
   }, [isVisible, activeTabId]);
@@ -427,7 +509,7 @@ export default function TerminalView({ initialCwd, openRequest, user, isVisible 
           <div className="flex items-center gap-1.5 text-xs shrink-0">
             {activeStatus.connected ? (
               <span className="flex items-center gap-1 text-emerald-400 bg-emerald-950/60 border border-emerald-500/30 px-2 py-0.5 rounded text-[11px]">
-                <Wifi className="w-3 h-3" /> Persistent
+                <Wifi className="w-3 h-3" /> Synced
               </span>
             ) : (
               <span className="flex items-center gap-1 text-rose-400 bg-rose-950/60 border border-rose-500/30 px-2 py-0.5 rounded text-[11px]">
@@ -468,6 +550,14 @@ export default function TerminalView({ initialCwd, openRequest, user, isVisible 
             </button>
           </div>
 
+          <button
+            onClick={() => syncSessionsFromServer({ initial: false, notify: true })}
+            disabled={syncing}
+            className="flex items-center gap-1 p-1.5 rounded hover:bg-slate-700 text-slate-300 hover:text-emerald-400 transition"
+            title="Sync sessions from server (PC / HP)"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
+          </button>
           <button
             onClick={() => paneRefs.current[activeTabId]?.reconnect()}
             disabled={activeStatus.connecting}

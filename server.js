@@ -12,9 +12,9 @@ const filesRoutes = require('./src/routes/files');
 const appsRoutes = require('./src/routes/apps');
 const domainsRoutes = require('./src/routes/domains');
 const databaseRoutes = require('./src/routes/database');
-const { setupTerminalWebSocket } = require('./src/services/terminal');
+const { setupTerminalWebSocket, listSessions, destroySession } = require('./src/services/terminal');
 const { subscribeLogs, initAutoStartApps } = require('./src/services/processManager');
-const { verifyWsToken } = require('./src/middleware/auth');
+const { verifyWsToken, authMiddleware } = require('./src/middleware/auth');
 
 const app = express();
 const server = http.createServer(app);
@@ -35,6 +35,16 @@ app.use('/api/files', filesRoutes);
 app.use('/api/apps', appsRoutes);
 app.use('/api/domains', domainsRoutes);
 app.use('/api/database', databaseRoutes);
+
+// Terminal session sync endpoints (shared across PC, laptop, and mobile)
+app.get('/api/terminal/sessions', authMiddleware, (req, res) => {
+  res.json({ sessions: listSessions() });
+});
+
+app.delete('/api/terminal/sessions/:id', authMiddleware, (req, res) => {
+  const ok = destroySession(req.params.id);
+  res.json({ success: ok });
+});
 
 // Health check endpoint
 app.get('/api/health', (req, res) => {

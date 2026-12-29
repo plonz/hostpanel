@@ -233,7 +233,26 @@ function setupTerminalWebSocket(wss) {
   });
 }
 
+function listSessions() {
+  const result = [];
+  for (const [id, session] of sessions.entries()) {
+    if (!session.exited) {
+      result.push({
+        id,
+        sessionId: id,
+        cwd: session.cwd,
+        createdAt: session.createdAt,
+        lastActivity: session.lastActivity,
+        clientCount: session.clients.size
+      });
+    }
+  }
+  result.sort((a, b) => a.createdAt - b.createdAt);
+  return result;
+}
+
 module.exports = {
   setupTerminalWebSocket,
-  destroySession
+  destroySession,
+  listSessions
 };
