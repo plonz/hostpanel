@@ -1,125 +1,91 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, useImperativeHandle, forwardRef } from 'react';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
-import { 
-  Terminal as TerminalIcon, 
-  RotateCcw, 
-  Trash2, 
-  Maximize2, 
-  Minimize2, 
-  Wifi, 
-  WifiOff 
+import {
+  Terminal as TerminalIcon,
+  RotateCcw,
+  Trash2,
+  Maximize2,
+  Minimize2,
+  Wifi,
+  WifiOff,
+  Plus,
+  X
 } from 'lucide-react';
 import { getToken } from '../api';
 
-export default function TerminalView({ initialCwd, user }) {
+async function copyTextToClipboard(text) {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch (e) {}
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.left = '-9999px';
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return ok;
+  } catch (e) {
+    return false;
+  }
+}
+
+const TerminalPane = forwardRef(function TerminalPane(
+  { cwd, isActive, onStatusChange, onToast },
+  ref
+) {
   const terminalRef = useRef(null);
   const xtermInstance = useRef(null);
   const fitAddonInstance = useRef(null);
   const wsInstance = useRef(null);
-  const containerRef = useRef(null);
-
-  const [connected, setConnected] = useState(false);
-  const [connecting, setConnecting] = useState(false);
-  const [isFullscreen, setIsFullscreen] = useState(false);
-  const [activeCwd, setActiveCwd] = useState(initialCwd || user?.workspacePath || '');
-  const [toast, setToast] = useState(null);
-
-  const showToast = (msg, duration = 2000) => {
-    setToast(msg);
-    setTimeout(() => setToast(null), duration);
-  };
-
-  const copyText = async (text) => {
-    try {
-      if (navigator.clipboard && window.isSecureContext) {
-        await navigator.clipboard.writeText(text);
-        return true;
-      }
-    } catch (e) {}
-    // Fallback for HTTP (non-HTTPS) origins
-    try {
-      const ta = document.createElement('textarea');
-      ta.value = text;
-      ta.style.position = 'fixed';
-      ta.style.left = '-9999px';
-      document.body.appendChild(ta);
-      ta.focus();
-      ta.select();
-      const ok = document.execCommand('copy');
-      document.body.removeChild(ta);
-      return ok;
-    } catch (e) {
-      return false;
-    }
-  };
 
   const sendPaste = (text) => {
     if (text && wsInstance.current && wsInstance.current.readyState === WebSocket.OPEN) {
       wsInstance.current.send(text);
-      showToast('Pasted');
+      onToast?.('Pasted');
     }
   };
 
-  const handleRightClick = async (e) => {
-    e.preventDefault();
-    const term = xtermInstance.current;
-    if (!term) return;
-
-    if (term.hasSelection()) {
-      const selected = term.getSelection();
-      const ok = await copyText(selected);
-      term.clearSelection();
-      showToast(ok ? 'Copied to clipboard' : 'Copy failed');
-      return;
-    }
-
-    try {
-      if (navigator.clipboard && navigator.clipboard.readText) {
-        const text = await navigator.clipboard.readText();
-        if (text) {
-          sendPaste(text);
+  const fitAndResize = () => {
+    if (fitAddonInstance.current && xtermInstance.current) {
+      try {
+        fitAddonInstance.current.fit();
+        const { cols, rows } = xtermInstance.current;
+        if (wsInstance.current && wsInstance.current.readyState === WebSocket.OPEN) {
+          wsInstance.current.send(JSON.stringify({ type: 'resize', cols, rows }));
         }
-        return;
-      }
-    } catch (err) {
-      // Browser blocked clipboard read on HTTP origin
-    }
-
-    // Fallback: prompt box works on HTTP too
-    const manual = window.prompt('Browser memblokir akses clipboard otomatis di HTTP.\nTekan Ctrl+V di sini untuk paste ke terminal:');
-    if (manual !== null && manual.length > 0) {
-      sendPaste(manual);
+      } catch (e) {}
     }
   };
 
-  const connectTerminal = (targetCwd = activeCwd) => {
+  const connect = () => {
     if (wsInstance.current) {
       try {
         wsInstance.current.close();
       } catch (e) {}
     }
 
-    setConnecting(true);
-    setConnected(false);
+    onStatusChange?.({ connected: false, connecting: true });
 
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const host = window.location.host;
     const token = getToken();
-    const cwdParam = targetCwd ? `&cwd=${encodeURIComponent(targetCwd)}` : '';
+    const cwdParam = cwd ? `&cwd=${encodeURIComponent(cwd)}` : '';
     const wsUrl = `${protocol}//${host}/ws/terminal?token=${encodeURIComponent(token || '')}${cwdParam}`;
 
     const ws = new WebSocket(wsUrl);
     wsInstance.current = ws;
 
     ws.onopen = () => {
-      setConnected(true);
-      setConnecting(false);
-      if (xtermInstance.current && fitAddonInstance.current) {
-        fitAddonInstance.current.fit();
-        const { cols, rows } = xtermInstance.current;
-        ws.send(JSON.stringify({ type: 'resize', cols, rows }));
-      }
+      onStatusChange?.({ connected: true, connecting: false });
+      setTimeout(fitAndResize, 50);
     };
 
     ws.onmessage = (event) => {
@@ -129,24 +95,32 @@ export default function TerminalView({ initialCwd, user }) {
     };
 
     ws.onclose = () => {
-      setConnected(false);
-      setConnecting(false);
+      onStatusChange?.({ connected: false, connecting: false });
       if (xtermInstance.current) {
         xtermInstance.current.write('\r\n\x1b[31m[Connection to terminal closed]\x1b[0m\r\n');
       }
     };
 
-    ws.onerror = (err) => {
-      console.error('Terminal WebSocket error:', err);
-      setConnected(false);
-      setConnecting(false);
+    ws.onerror = () => {
+      onStatusChange?.({ connected: false, connecting: false });
     };
   };
+
+  useImperativeHandle(ref, () => ({
+    reconnect: connect,
+    clear: () => xtermInstance.current?.clear(),
+    sendCommand: (cmd) => {
+      if (wsInstance.current && wsInstance.current.readyState === WebSocket.OPEN) {
+        wsInstance.current.send(cmd + '\r');
+      }
+    },
+    fit: fitAndResize,
+    focus: () => xtermInstance.current?.focus()
+  }));
 
   useEffect(() => {
     if (!terminalRef.current) return;
 
-    // Initialize xterm
     const term = new Terminal({
       cursorBlink: true,
       cursorStyle: 'block',
@@ -185,28 +159,24 @@ export default function TerminalView({ initialCwd, user }) {
     xtermInstance.current = term;
     fitAddonInstance.current = fitAddon;
 
-    setTimeout(() => {
-      fitAddon.fit();
-    }, 100);
-
-    // Support Ctrl+C (copy if selection exists, else SIGINT) and Ctrl+Shift+C/V
     term.attachCustomKeyEventHandler((ev) => {
       if (ev.type !== 'keydown') return true;
       const isCtrlOrCmd = ev.ctrlKey || ev.metaKey;
       const key = ev.key.toLowerCase();
 
       if (isCtrlOrCmd && key === 'c' && term.hasSelection()) {
-        copyText(term.getSelection()).then((ok) => {
-          showToast(ok ? 'Copied to clipboard' : 'Copy failed');
+        copyTextToClipboard(term.getSelection()).then((ok) => {
+          onToast?.(ok ? 'Copied to clipboard' : 'Copy failed');
         });
         term.clearSelection();
         return false;
       }
 
       if (isCtrlOrCmd && ev.shiftKey && key === 'c' && term.hasSelection()) {
-        copyText(term.getSelection()).then((ok) => {
-          showToast(ok ? 'Copied to clipboard' : 'Copy failed');
+        copyTextToClipboard(term.getSelection()).then((ok) => {
+          onToast?.(ok ? 'Copied to clipboard' : 'Copy failed');
         });
+        term.clearSelection();
         return false;
       }
 
@@ -220,132 +190,232 @@ export default function TerminalView({ initialCwd, user }) {
       return true;
     });
 
-    // On user keyboard input, send to WebSocket
     term.onData((data) => {
       if (wsInstance.current && wsInstance.current.readyState === WebSocket.OPEN) {
         wsInstance.current.send(data);
       }
     });
 
-    connectTerminal(initialCwd || user?.workspacePath || '');
+    setTimeout(fitAndResize, 100);
+    connect();
 
     const handleResize = () => {
-      if (fitAddonInstance.current && xtermInstance.current) {
-        fitAddonInstance.current.fit();
-        const { cols, rows } = xtermInstance.current;
-        if (wsInstance.current && wsInstance.current.readyState === WebSocket.OPEN) {
-          wsInstance.current.send(JSON.stringify({ type: 'resize', cols, rows }));
-        }
-      }
+      fitAndResize();
     };
-
     window.addEventListener('resize', handleResize);
 
     return () => {
       window.removeEventListener('resize', handleResize);
       if (wsInstance.current) {
-        wsInstance.current.close();
+        try {
+          wsInstance.current.close();
+        } catch (e) {}
       }
       term.dispose();
     };
   }, []);
 
-  const handleClear = () => {
-    if (xtermInstance.current) {
-      xtermInstance.current.clear();
+  useEffect(() => {
+    if (isActive) {
+      setTimeout(() => {
+        fitAndResize();
+        xtermInstance.current?.focus();
+      }, 60);
+    }
+  }, [isActive]);
+
+  const handleRightClick = async (e) => {
+    e.preventDefault();
+    const term = xtermInstance.current;
+    if (!term) return;
+
+    if (term.hasSelection()) {
+      const selected = term.getSelection();
+      const ok = await copyTextToClipboard(selected);
+      term.clearSelection();
+      onToast?.(ok ? 'Copied to clipboard' : 'Copy failed');
+      return;
+    }
+
+    try {
+      if (navigator.clipboard && navigator.clipboard.readText) {
+        const text = await navigator.clipboard.readText();
+        if (text) {
+          sendPaste(text);
+        }
+        return;
+      }
+    } catch (err) {}
+
+    const manual = window.prompt(
+      'Browser memblokir akses clipboard otomatis di HTTP.\nTekan Ctrl+V di sini untuk paste ke terminal:'
+    );
+    if (manual !== null && manual.length > 0) {
+      sendPaste(manual);
     }
   };
 
-  const handleSendCommand = (cmd) => {
-    if (wsInstance.current && wsInstance.current.readyState === WebSocket.OPEN) {
-      wsInstance.current.send(cmd + '\r');
-    }
+  return (
+    <div
+      ref={terminalRef}
+      onContextMenu={handleRightClick}
+      className={`w-full h-full p-2 ${isActive ? 'block' : 'hidden'}`}
+      title="Select text lalu klik kanan untuk Copy, klik kanan tanpa seleksi untuk Paste"
+    />
+  );
+});
+
+function getTabLabel(cwd, index) {
+  if (!cwd) return `Terminal ${index + 1}`;
+  const cleaned = cwd.replace(/[\\/]+$/, '');
+  const parts = cleaned.split(/[\\/]/).filter(Boolean);
+  const last = parts[parts.length - 1];
+  return last || `Terminal ${index + 1}`;
+}
+
+export default function TerminalView({ initialCwd, openRequest, user, isVisible = true }) {
+  const defaultCwd = openRequest?.path || initialCwd || user?.workspacePath || '';
+  const nextIdRef = useRef(2);
+  const paneRefs = useRef({});
+  const lastHandledRequestId = useRef(openRequest?.id || null);
+
+  const [tabs, setTabs] = useState([
+    { id: 1, cwd: defaultCwd, label: getTabLabel(defaultCwd, 0) }
+  ]);
+  const [activeTabId, setActiveTabId] = useState(1);
+  const [statuses, setStatuses] = useState({});
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [toast, setToast] = useState(null);
+
+  const showToast = (msg, duration = 2000) => {
+    setToast(msg);
+    setTimeout(() => setToast(null), duration);
   };
+
+  const addTab = (targetCwd = user?.workspacePath || '') => {
+    const id = nextIdRef.current++;
+    setTabs((prev) => [
+      ...prev,
+      { id, cwd: targetCwd, label: getTabLabel(targetCwd, prev.length) }
+    ]);
+    setActiveTabId(id);
+  };
+
+  const closeTab = (id, e) => {
+    if (e) e.stopPropagation();
+    setTabs((prev) => {
+      if (prev.length <= 1) return prev;
+      const idx = prev.findIndex((t) => t.id === id);
+      const next = prev.filter((t) => t.id !== id);
+      if (activeTabId === id) {
+        const fallback = next[Math.max(0, idx - 1)] || next[0];
+        setActiveTabId(fallback.id);
+      }
+      return next;
+    });
+    delete paneRefs.current[id];
+  };
+
+  // Open new terminal tab when File Manager triggers "Open in Terminal"
+  useEffect(() => {
+    if (!openRequest || !openRequest.id) return;
+    if (lastHandledRequestId.current === openRequest.id) return;
+    lastHandledRequestId.current = openRequest.id;
+    addTab(openRequest.path || user?.workspacePath || '');
+  }, [openRequest]);
+
+  // Fit active pane when main Terminal tab becomes visible again
+  useEffect(() => {
+    if (isVisible) {
+      setTimeout(() => {
+        paneRefs.current[activeTabId]?.fit();
+        paneRefs.current[activeTabId]?.focus();
+      }, 80);
+    }
+  }, [isVisible, activeTabId]);
+
+  const activeTab = tabs.find((t) => t.id === activeTabId) || tabs[0];
+  const activeStatus = statuses[activeTab?.id] || { connected: false, connecting: false };
 
   const toggleFullscreen = () => {
-    setIsFullscreen(!isFullscreen);
+    setIsFullscreen((prev) => !prev);
     setTimeout(() => {
-      if (fitAddonInstance.current) {
-        fitAddonInstance.current.fit();
-        if (xtermInstance.current && wsInstance.current && wsInstance.current.readyState === WebSocket.OPEN) {
-          const { cols, rows } = xtermInstance.current;
-          wsInstance.current.send(JSON.stringify({ type: 'resize', cols, rows }));
-        }
-      }
+      paneRefs.current[activeTabId]?.fit();
     }, 150);
   };
 
   return (
     <div
-      ref={containerRef}
       className={`flex flex-col bg-slate-900 border border-slate-700/80 rounded-xl overflow-hidden shadow-2xl transition-all ${isFullscreen ? 'fixed inset-4 z-50 rounded-xl' : 'h-[75vh]'}`}
     >
       {/* Terminal Titlebar */}
-      <div className="flex items-center justify-between px-4 py-2.5 bg-slate-800 border-b border-slate-700 select-none">
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-1.5">
+      <div className="flex items-center justify-between px-4 py-2 bg-slate-800 border-b border-slate-700 select-none gap-2">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="hidden sm:flex items-center gap-1.5 shrink-0">
             <div className="w-3 h-3 rounded-full bg-rose-500/80" />
             <div className="w-3 h-3 rounded-full bg-amber-500/80" />
             <div className="w-3 h-3 rounded-full bg-emerald-500/80" />
           </div>
-          <div className="flex items-center gap-2 text-slate-200 text-xs font-semibold pl-2">
+          <div className="flex items-center gap-2 text-slate-200 text-xs font-semibold shrink-0">
             <TerminalIcon className="w-4 h-4 text-cyan-400" />
             <span>PlonzHost CLI</span>
-            {activeCwd && (
-              <span className="hidden sm:inline font-mono text-[10px] text-slate-400 bg-slate-900/80 border border-slate-700 px-2 py-0.5 rounded max-w-[200px] truncate" title={activeCwd}>
-                {activeCwd}
-              </span>
-            )}
           </div>
-          <div className="flex items-center gap-1.5 text-xs">
-            {connected ? (
+          <div className="flex items-center gap-1.5 text-xs shrink-0">
+            {activeStatus.connected ? (
               <span className="flex items-center gap-1 text-emerald-400 bg-emerald-950/60 border border-emerald-500/30 px-2 py-0.5 rounded text-[11px]">
                 <Wifi className="w-3 h-3" /> Online
               </span>
             ) : (
               <span className="flex items-center gap-1 text-rose-400 bg-rose-950/60 border border-rose-500/30 px-2 py-0.5 rounded text-[11px]">
-                <WifiOff className="w-3 h-3" /> {connecting ? 'Connecting...' : 'Disconnected'}
+                <WifiOff className="w-3 h-3" /> {activeStatus.connecting ? 'Connecting...' : 'Disconnected'}
               </span>
             )}
           </div>
+          {activeTab?.cwd && (
+            <span
+              className="hidden lg:inline font-mono text-[10px] text-slate-400 bg-slate-900/80 border border-slate-700 px-2 py-0.5 rounded max-w-[220px] truncate"
+              title={activeTab.cwd}
+            >
+              {activeTab.cwd}
+            </span>
+          )}
         </div>
 
         {/* Quick Toolbar */}
-        <div className="flex items-center gap-2">
-          {/* Quick shortcuts */}
+        <div className="flex items-center gap-1.5 shrink-0">
           <div className="hidden md:flex items-center gap-1 text-[11px] pr-2 border-r border-slate-700">
             <button
-              onClick={() => handleSendCommand('node -v')}
+              onClick={() => paneRefs.current[activeTabId]?.sendCommand('node -v')}
               className="px-2 py-0.5 rounded bg-slate-700/70 hover:bg-slate-700 text-slate-300 font-mono transition"
             >
               node -v
             </button>
             <button
-              onClick={() => handleSendCommand('python3 --version || python --version')}
+              onClick={() => paneRefs.current[activeTabId]?.sendCommand('python3 --version || python --version')}
               className="px-2 py-0.5 rounded bg-slate-700/70 hover:bg-slate-700 text-slate-300 font-mono transition"
             >
               python --version
             </button>
             <button
-              onClick={() => handleSendCommand('npm -v')}
+              onClick={() => paneRefs.current[activeTabId]?.sendCommand('screen -ls')}
               className="px-2 py-0.5 rounded bg-slate-700/70 hover:bg-slate-700 text-slate-300 font-mono transition"
             >
-              npm -v
+              screen -ls
             </button>
           </div>
 
           <button
-            onClick={() => connectTerminal(activeCwd)}
-            disabled={connecting}
+            onClick={() => paneRefs.current[activeTabId]?.reconnect()}
+            disabled={activeStatus.connecting}
             className="flex items-center gap-1 p-1.5 rounded hover:bg-slate-700 text-slate-300 hover:text-cyan-400 transition"
-            title="Reconnect Terminal"
+            title="Reconnect Active Tab"
           >
-            <RotateCcw className={`w-3.5 h-3.5 ${connecting ? 'animate-spin' : ''}`} />
+            <RotateCcw className={`w-3.5 h-3.5 ${activeStatus.connecting ? 'animate-spin' : ''}`} />
           </button>
           <button
-            onClick={handleClear}
+            onClick={() => paneRefs.current[activeTabId]?.clear()}
             className="p-1.5 rounded hover:bg-slate-700 text-slate-300 hover:text-amber-400 transition"
-            title="Clear Terminal"
+            title="Clear Active Tab"
           >
             <Trash2 className="w-3.5 h-3.5" />
           </button>
@@ -359,19 +429,71 @@ export default function TerminalView({ initialCwd, user }) {
         </div>
       </div>
 
-      {/* Terminal Screen */}
+      {/* Multi-Tab Bar */}
+      <div className="flex items-center gap-1 px-2 py-1.5 bg-slate-900/90 border-b border-slate-800 overflow-x-auto select-none">
+        {tabs.map((tab) => {
+          const isCurrent = tab.id === activeTabId;
+          const st = statuses[tab.id];
+          return (
+            <button
+              key={tab.id}
+              onClick={() => setActiveTabId(tab.id)}
+              className={`group flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-mono transition shrink-0 border ${
+                isCurrent
+                  ? 'bg-slate-800 text-cyan-300 border-cyan-500/40'
+                  : 'bg-slate-950/60 text-slate-400 border-slate-800 hover:text-slate-200 hover:bg-slate-800/60'
+              }`}
+              title={tab.cwd || 'Default workspace'}
+            >
+              <span
+                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                  st?.connected ? 'bg-emerald-400' : 'bg-slate-500'
+                }`}
+              />
+              <span className="max-w-[140px] truncate">{tab.label}</span>
+              {tabs.length > 1 && (
+                <span
+                  onClick={(e) => closeTab(tab.id, e)}
+                  className="ml-1 p-0.5 rounded hover:bg-rose-500/20 hover:text-rose-400 text-slate-500"
+                  title="Close tab"
+                >
+                  <X className="w-3 h-3" />
+                </span>
+              )}
+            </button>
+          );
+        })}
+        <button
+          onClick={() => addTab(user?.workspacePath || '')}
+          className="flex items-center gap-1 px-2 py-1 rounded-md text-xs text-slate-400 hover:text-cyan-300 hover:bg-slate-800/70 transition shrink-0"
+          title="New Terminal Tab"
+        >
+          <Plus className="w-3.5 h-3.5" />
+          <span className="hidden sm:inline">Tab</span>
+        </button>
+      </div>
+
+      {/* Terminal Screen Container */}
       <div className="relative flex-1 w-full h-full bg-[#090d16] overflow-hidden">
         {toast && (
           <div className="pointer-events-none absolute top-3 right-3 z-20 px-2.5 py-1 rounded-md bg-slate-800/95 border border-cyan-500/40 text-cyan-300 text-[11px] font-medium shadow-lg">
             {toast}
           </div>
         )}
-        <div
-          ref={terminalRef}
-          onContextMenu={handleRightClick}
-          className="w-full h-full p-2"
-          title="Select text lalu klik kanan untuk Copy, klik kanan tanpa seleksi untuk Paste"
-        />
+        {tabs.map((tab) => (
+          <TerminalPane
+            key={tab.id}
+            ref={(el) => {
+              if (el) paneRefs.current[tab.id] = el;
+            }}
+            cwd={tab.cwd}
+            isActive={isVisible && tab.id === activeTabId}
+            onStatusChange={(st) =>
+              setStatuses((prev) => ({ ...prev, [tab.id]: st }))
+            }
+            onToast={showToast}
+          />
+        ))}
       </div>
     </div>
   );

@@ -31,7 +31,8 @@ export default function App() {
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [activeTab, setActiveTab] = useState('dashboard'); // dashboard | domains | files | terminal | apps | settings
   const [customFilePath, setCustomFilePath] = useState(null);
-  const [customTerminalCwd, setCustomTerminalCwd] = useState(null);
+  const [terminalOpened, setTerminalOpened] = useState(false);
+  const [terminalOpenRequest, setTerminalOpenRequest] = useState(null);
 
   // Login form state
   const [loginUsername, setLoginUsername] = useState('admin');
@@ -81,6 +82,7 @@ export default function App() {
 
     const handleAuthExpired = () => {
       setUser(null);
+      setTerminalOpened(false);
     };
     window.addEventListener('auth_expired', handleAuthExpired);
 
@@ -120,6 +122,7 @@ export default function App() {
     clearToken();
     setUser(null);
     setStats(null);
+    setTerminalOpened(false);
   };
 
   if (checkingAuth) {
@@ -266,7 +269,10 @@ export default function App() {
               <span>Files</span>
             </button>
             <button
-              onClick={() => setActiveTab('terminal')}
+              onClick={() => {
+                setTerminalOpened(true);
+                setActiveTab('terminal');
+              }}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition shrink-0 ${activeTab === 'terminal' ? 'bg-cyan-600 text-white shadow-md shadow-cyan-900/30 font-semibold' : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'}`}
             >
               <TerminalIcon className="w-3.5 h-3.5" />
@@ -351,7 +357,10 @@ export default function App() {
             <span>Files</span>
           </button>
           <button
-            onClick={() => setActiveTab('terminal')}
+            onClick={() => {
+              setTerminalOpened(true);
+              setActiveTab('terminal');
+            }}
             className={`flex flex-col items-center gap-0.5 p-1 rounded ${activeTab === 'terminal' ? 'text-cyan-400' : 'text-slate-400'}`}
           >
             <TerminalIcon className="w-4 h-4" />
@@ -381,7 +390,10 @@ export default function App() {
             stats={stats}
             loading={statsLoading}
             onRefresh={fetchStats}
-            onNavigate={(tab) => setActiveTab(tab)}
+            onNavigate={(tab) => {
+              if (tab === 'terminal') setTerminalOpened(true);
+              setActiveTab(tab);
+            }}
           />
         )}
 
@@ -401,14 +413,26 @@ export default function App() {
             initialPath={customFilePath}
             user={user}
             onOpenTerminal={(dir) => {
-              setCustomTerminalCwd(dir);
+              if (terminalOpened) {
+                setTerminalOpenRequest({ path: dir, id: Date.now() });
+              } else {
+                setTerminalOpenRequest({ path: dir, id: Date.now() });
+                setTerminalOpened(true);
+              }
               setActiveTab('terminal');
             }}
           />
         )}
 
-        {activeTab === 'terminal' && (
-          <TerminalView initialCwd={customTerminalCwd} user={user} />
+        {terminalOpened && (
+          <div className={activeTab === 'terminal' ? 'block' : 'hidden'}>
+            <TerminalView
+              initialCwd={user?.workspacePath}
+              openRequest={terminalOpenRequest}
+              user={user}
+              isVisible={activeTab === 'terminal'}
+            />
+          </div>
         )}
 
         {activeTab === 'apps' && <ProcessManagerView />}
