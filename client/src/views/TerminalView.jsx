@@ -466,11 +466,21 @@ export default function TerminalView({ initialCwd, openRequest, user, isVisible 
         <button
           onClick={() => addTab(user?.workspacePath || '')}
           className="flex items-center gap-1 px-2 py-1 rounded-md text-xs text-slate-400 hover:text-cyan-300 hover:bg-slate-800/70 transition shrink-0"
-          title="New Terminal Tab"
+          title="New Terminal Tab (Workspace)"
         >
           <Plus className="w-3.5 h-3.5" />
-          <span className="hidden sm:inline">Tab</span>
+          <span className="hidden sm:inline">Workspace</span>
         </button>
+        {user?.domainsPath && (
+          <button
+            onClick={() => addTab(user.domainsPath)}
+            className="flex items-center gap-1 px-2 py-1 rounded-md text-xs text-slate-400 hover:text-indigo-300 hover:bg-slate-800/70 transition shrink-0"
+            title="New Terminal Tab (Domains)"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Domains</span>
+          </button>
+        )}
       </div>
 
       {/* Terminal Screen Container */}

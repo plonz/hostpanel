@@ -31,8 +31,13 @@ export default function App() {
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [activeTab, setActiveTab] = useState('dashboard'); // dashboard | domains | files | terminal | apps | settings
   const [customFilePath, setCustomFilePath] = useState(null);
-  const [terminalOpened, setTerminalOpened] = useState(false);
+  const [openedTabs, setOpenedTabs] = useState({ dashboard: true });
   const [terminalOpenRequest, setTerminalOpenRequest] = useState(null);
+
+  const openTab = (tab) => {
+    setOpenedTabs((prev) => (prev[tab] ? prev : { ...prev, [tab]: true }));
+    setActiveTab(tab);
+  };
 
   // Login form state
   const [loginUsername, setLoginUsername] = useState('admin');
@@ -82,7 +87,8 @@ export default function App() {
 
     const handleAuthExpired = () => {
       setUser(null);
-      setTerminalOpened(false);
+      setOpenedTabs({ dashboard: true });
+      setTerminalOpenRequest(null);
     };
     window.addEventListener('auth_expired', handleAuthExpired);
 
@@ -122,7 +128,8 @@ export default function App() {
     clearToken();
     setUser(null);
     setStats(null);
-    setTerminalOpened(false);
+    setOpenedTabs({ dashboard: true });
+    setTerminalOpenRequest(null);
   };
 
   if (checkingAuth) {
@@ -238,55 +245,49 @@ export default function App() {
           {/* Center Tabs Navigation */}
           <nav className="hidden md:flex items-center gap-1 bg-slate-950/70 p-1 rounded-xl border border-slate-800/80 shrink-0">
             <button
-              onClick={() => setActiveTab('dashboard')}
+              onClick={() => openTab('dashboard')}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition shrink-0 ${activeTab === 'dashboard' ? 'bg-cyan-600 text-white shadow-md shadow-cyan-900/30 font-semibold' : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'}`}
             >
               <Activity className="w-3.5 h-3.5" />
               <span>Dashboard</span>
             </button>
             <button
-              onClick={() => setActiveTab('domains')}
+              onClick={() => openTab('domains')}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition shrink-0 ${activeTab === 'domains' ? 'bg-cyan-600 text-white shadow-md shadow-cyan-900/30 font-semibold' : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'}`}
             >
               <Globe className="w-3.5 h-3.5" />
               <span>Websites</span>
             </button>
             <button
-              onClick={() => setActiveTab('databases')}
+              onClick={() => openTab('databases')}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition shrink-0 ${activeTab === 'databases' ? 'bg-cyan-600 text-white shadow-md shadow-cyan-900/30 font-semibold' : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'}`}
             >
               <Database className="w-3.5 h-3.5" />
               <span>Databases</span>
             </button>
             <button
-              onClick={() => {
-                setCustomFilePath('');
-                setActiveTab('files');
-              }}
+              onClick={() => openTab('files')}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition shrink-0 ${activeTab === 'files' ? 'bg-cyan-600 text-white shadow-md shadow-cyan-900/30 font-semibold' : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'}`}
             >
               <Folder className="w-3.5 h-3.5" />
               <span>Files</span>
             </button>
             <button
-              onClick={() => {
-                setTerminalOpened(true);
-                setActiveTab('terminal');
-              }}
+              onClick={() => openTab('terminal')}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition shrink-0 ${activeTab === 'terminal' ? 'bg-cyan-600 text-white shadow-md shadow-cyan-900/30 font-semibold' : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'}`}
             >
               <TerminalIcon className="w-3.5 h-3.5" />
               <span>Terminal</span>
             </button>
             <button
-              onClick={() => setActiveTab('apps')}
+              onClick={() => openTab('apps')}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition shrink-0 ${activeTab === 'apps' ? 'bg-cyan-600 text-white shadow-md shadow-cyan-900/30 font-semibold' : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'}`}
             >
               <Layers className="w-3.5 h-3.5" />
               <span>Apps (Node/Py)</span>
             </button>
             <button
-              onClick={() => setActiveTab('settings')}
+              onClick={() => openTab('settings')}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition shrink-0 ${activeTab === 'settings' ? 'bg-cyan-600 text-white shadow-md shadow-cyan-900/30 font-semibold' : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'}`}
             >
               <Settings className="w-3.5 h-3.5" />
@@ -326,55 +327,49 @@ export default function App() {
         {/* Mobile Navigation Bar */}
         <div className="flex md:hidden items-center justify-around bg-slate-950 border-t border-slate-800 px-2 py-1.5 text-[11px]">
           <button
-            onClick={() => setActiveTab('dashboard')}
+            onClick={() => openTab('dashboard')}
             className={`flex flex-col items-center gap-0.5 p-1 rounded ${activeTab === 'dashboard' ? 'text-cyan-400' : 'text-slate-400'}`}
           >
             <Activity className="w-4 h-4" />
             <span>Overview</span>
           </button>
           <button
-            onClick={() => setActiveTab('domains')}
+            onClick={() => openTab('domains')}
             className={`flex flex-col items-center gap-0.5 p-1 rounded ${activeTab === 'domains' ? 'text-cyan-400' : 'text-slate-400'}`}
           >
             <Globe className="w-4 h-4" />
             <span>Websites</span>
           </button>
           <button
-            onClick={() => setActiveTab('databases')}
+            onClick={() => openTab('databases')}
             className={`flex flex-col items-center gap-0.5 p-1 rounded ${activeTab === 'databases' ? 'text-cyan-400' : 'text-slate-400'}`}
           >
             <Database className="w-4 h-4" />
             <span>SQL</span>
           </button>
           <button
-            onClick={() => {
-              setCustomFilePath('');
-              setActiveTab('files');
-            }}
+            onClick={() => openTab('files')}
             className={`flex flex-col items-center gap-0.5 p-1 rounded ${activeTab === 'files' ? 'text-cyan-400' : 'text-slate-400'}`}
           >
             <Folder className="w-4 h-4" />
             <span>Files</span>
           </button>
           <button
-            onClick={() => {
-              setTerminalOpened(true);
-              setActiveTab('terminal');
-            }}
+            onClick={() => openTab('terminal')}
             className={`flex flex-col items-center gap-0.5 p-1 rounded ${activeTab === 'terminal' ? 'text-cyan-400' : 'text-slate-400'}`}
           >
             <TerminalIcon className="w-4 h-4" />
             <span>Terminal</span>
           </button>
           <button
-            onClick={() => setActiveTab('apps')}
+            onClick={() => openTab('apps')}
             className={`flex flex-col items-center gap-0.5 p-1 rounded ${activeTab === 'apps' ? 'text-cyan-400' : 'text-slate-400'}`}
           >
             <Layers className="w-4 h-4" />
             <span>Apps</span>
           </button>
           <button
-            onClick={() => setActiveTab('settings')}
+            onClick={() => openTab('settings')}
             className={`flex flex-col items-center gap-0.5 p-1 rounded ${activeTab === 'settings' ? 'text-cyan-400' : 'text-slate-400'}`}
           >
             <Settings className="w-4 h-4" />
@@ -383,48 +378,50 @@ export default function App() {
         </div>
       </header>
 
-      {/* Main Content View Area */}
+      {/* Main Content View Area (visited tabs stay mounted & active) */}
       <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6">
-        {activeTab === 'dashboard' && (
-          <DashboardView
-            stats={stats}
-            loading={statsLoading}
-            onRefresh={fetchStats}
-            onNavigate={(tab) => {
-              if (tab === 'terminal') setTerminalOpened(true);
-              setActiveTab(tab);
-            }}
-          />
+        {openedTabs.dashboard && (
+          <div className={activeTab === 'dashboard' ? 'block' : 'hidden'}>
+            <DashboardView
+              stats={stats}
+              loading={statsLoading}
+              onRefresh={fetchStats}
+              onNavigate={(tab) => openTab(tab)}
+            />
+          </div>
         )}
 
-        {activeTab === 'domains' && (
-          <DomainsView
-            onOpenFileManager={(dir) => {
-              setCustomFilePath(dir);
-              setActiveTab('files');
-            }}
-          />
+        {openedTabs.domains && (
+          <div className={activeTab === 'domains' ? 'block' : 'hidden'}>
+            <DomainsView
+              onOpenFileManager={(dir) => {
+                setCustomFilePath(dir);
+                openTab('files');
+              }}
+            />
+          </div>
         )}
 
-        {activeTab === 'databases' && <DatabasesView />}
+        {openedTabs.databases && (
+          <div className={activeTab === 'databases' ? 'block' : 'hidden'}>
+            <DatabasesView />
+          </div>
+        )}
 
-        {activeTab === 'files' && (
-          <FileManagerView
-            initialPath={customFilePath}
-            user={user}
-            onOpenTerminal={(dir) => {
-              if (terminalOpened) {
+        {openedTabs.files && (
+          <div className={activeTab === 'files' ? 'block' : 'hidden'}>
+            <FileManagerView
+              initialPath={customFilePath}
+              user={user}
+              onOpenTerminal={(dir) => {
                 setTerminalOpenRequest({ path: dir, id: Date.now() });
-              } else {
-                setTerminalOpenRequest({ path: dir, id: Date.now() });
-                setTerminalOpened(true);
-              }
-              setActiveTab('terminal');
-            }}
-          />
+                openTab('terminal');
+              }}
+            />
+          </div>
         )}
 
-        {terminalOpened && (
+        {openedTabs.terminal && (
           <div className={activeTab === 'terminal' ? 'block' : 'hidden'}>
             <TerminalView
               initialCwd={user?.workspacePath}
@@ -435,9 +432,17 @@ export default function App() {
           </div>
         )}
 
-        {activeTab === 'apps' && <ProcessManagerView />}
+        {openedTabs.apps && (
+          <div className={activeTab === 'apps' ? 'block' : 'hidden'}>
+            <ProcessManagerView />
+          </div>
+        )}
 
-        {activeTab === 'settings' && <SettingsView user={user} />}
+        {openedTabs.settings && (
+          <div className={activeTab === 'settings' ? 'block' : 'hidden'}>
+            <SettingsView user={user} />
+          </div>
+        )}
       </main>
 
       {/* Footer */}
